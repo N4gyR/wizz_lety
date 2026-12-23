@@ -1,42 +1,30 @@
-# Uloz do repozitara ako: .github/workflows/ceny.yml
 name: Ceny Wizz
-
 on:
   schedule:
-    # GitHub pocita cas v UTC. 1,7,14,19,22 UTC = 2:17, 8:17, 15:17, 20:17, 23:17 v SR (zimny cas, plati do 28.3.2027)
     - cron: "17 1,7,14,19,22 * * *"
-  workflow_dispatch:          # tlacidlo "Run workflow" na rucne spustenie
-
+  workflow_dispatch:
 permissions:
-  contents: write             # aby mohol ulozit novy ceny_wizz.txt do repozitara
-  pages: write                # zverejnenie stranky na GitHub Pages
+  contents: write
+  pages: write
   id-token: write
-
 concurrency:
   group: ceny
   cancel-in-progress: false
-
 jobs:
   zber:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.nasadenie.outputs.page_url }}
     env:
-      TZ: Europe/Bratislava   # cas zberu v subore bude slovensky, nie UTC
+      TZ: Europe/Bratislava
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main           # vzdy najnovsi stav repozitara (aj pri "Re-run")
-
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Zber cien
-        run: python sleduj_ceny.py || true     # aj pri chybe ulozime riadok s CHYBA
-
+        run: python sleduj_ceny.py || true
       - name: Ulozenie do repozitara
         run: |
           git config user.name "github-actions[bot]"
@@ -44,23 +32,31 @@ jobs:
           git add ceny_wizz.txt
           git diff --cached --quiet && exit 0
           git commit -m "Zber cien $(date '+%Y-%m-%d %H:%M')"
-          # ak sa medzitym v repozitari nieco zmenilo, najprv to stiahni; 3 pokusy
           for i in 1 2 3; do
-            if git pull --rebase origin main && git push; then exit 0; fi
+            if git pull --rebase origin main && git push; then
+              exit 0
+            fi
             git rebase --abort 2>/dev/null || true
             sleep 5
           done
           exit 1
-
       - name: Stranka s vysledkami
         run: |
           python vyhodnot_ceny.py --neotvarat
           mkdir -p _site
           cp report_ceny.html _site/index.html
-
-      - uses: actions/upload-pages-artifact@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages
           path: _site
-
-      - id: nasadenie
+  nasadenie:
+    needs: zber
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.nasadenie.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: nasadenie
         uses: actions/deploy-pages@v5
